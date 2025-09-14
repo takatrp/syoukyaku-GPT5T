@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>減価償却費 試算ツール r1</title>
+<style>
+  :root{
+    --bg:#f7f8fa;--card:#ffffff;--ink:#0f172a;--muted:#475569;--line:#e5e7eb;--accent:#578899;
+  }
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif;}
+  .wrap{max-width:860px;margin:0 auto;padding:12px;}
+  .card{background:var(--card);border-radius:16px;box-shadow:0 6px 18px rgba(0,0,0,.04);padding:14px 14px 10px;border:1px solid var(--line);}  
+  h1{font-size:18px;margin:0 0 8px 0;letter-spacing:.2px}
+  .sub{font-size:12px;color:var(--muted);margin-bottom:8px}
+  .grid{display:grid;grid-template-columns:1fr;gap:10px}
+  @media(min-width:640px){.grid{grid-template-columns:1fr 1fr}}
+  label{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
+  input,select,button{width:100%;box-sizing:border-box;padding:12px 11px;border-radius:12px;border:1px solid var(--line);font-size:16px;background:#fff}
+  input:focus,select:focus{outline:2px solid rgba(87,136,153,.25)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .note{font-size:12px;color:var(--muted);line-height:1.5}
+  .btn{background:var(--accent);color:#fff;border:none;font-weight:600}
+  .btn:active{transform:translateY(1px)}
+  table{border-collapse:collapse;width:100%;font-size:13px;background:#fff;border-radius:12px;overflow:hidden}
+  th,td{padding:10px;border-bottom:1px solid var(--line);text-align:right}
+  th{position:sticky;top:0;background:#f0f5f7;color:#0b2230;text-align:right}
+  th:first-child, td:first-child{text-align:left}
+  .scroll-x{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+  .tag{display:inline-block;font-size:11px;background:#eef6fa;color:#195067;border:1px solid #d7e6ee;border-radius:999px;padding:2px 8px;margin-right:6px}
+  footer{font-size:11px;color:var(--muted);margin-top:14px}
+  .inline{display:flex;gap:10px;align-items:center}
+  .warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:8px 10px;border-radius:10px;font-size:12px}
+  .ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:8px 10px;border-radius:10px;font-size:12px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>減価償却費 試算ツール <span class="tag">r1</span></h1>
+      <div class="sub">スマホ優先・月割対応／定額法・定率法（200%・SLスイッチ）・一括償却（20万円未満/3年均等）・中小企業者等の30万円特例（残枠考慮）</div>
+      <div class="grid">
+        <div>
+          <label>取得価額（円）</label>
+          <input id="price" inputmode="numeric" placeholder="例）1,200,000" />
+        </div>
+        <div>
+          <label>耐用年数（年）</label>
+          <input id="life" type="number" min="1" step="1" placeholder="例）5" />
+        </div>
+        <div>
+          <label>償却方法</label>
+          <select id="method">
+            <option value="sl">定額法</option>
+            <option value="db">定率法（200%・SLスイッチ）</option>
+            <option value="ikkatsu">一括償却（20万円未満/3年均等）</option>
+            <option value="sme300">少額（30万円未満）特例：即時償却（中小企業者等のみ）</option>
+            <option value="lt100">10万円未満：即時償却（全事業者）</option>
+          </select>
+        </div>
+        <div>
+          <label>事業の用に供した日</label>
+          <input id="startDate" type="date" />
+        </div>
+        <div>
+          <label>決算月（期末は毎年「月末」）</label>
+          <select id="fye">
+            <script>
+              for(let m=1;m<=12;m++){
+                document.write(`<option value="${m}" ${m===3?'selected':''}>${m}月</option>`)
+              }
+            </script>
+          </select>
+        </div>
+        <div>
+          <label>中小企業者等の30万円特例「当期の残枠」（円）<span style="color:#64748b">※該当時のみ</span></label>
+          <input id="smeCap" inputmode="numeric" placeholder="例）3,000,000（初期値）" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="run">計算する</button>
+        <button id="csvBtn">CSVダウンロード</button>
+      </div>
+      <div id="msg" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div class="sub">計算結果</div>
+      <div id="summary" class="ok" style="display:none"></div>
+      <div class="scroll-x" style="margin-top:10px">
+        <table id="tbl" aria-label="償却スケジュール">
+          <thead>
+            <tr>
+              <th>期</th>
+              <th>期首帳簿価額</th>
+              <th>償却費</th>
+              <th>月割係数</th>
+              <th>累計償却額</th>
+              <th>期末帳簿価額</th>
+              <th>備考</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <footer>
+        <div class="note">
+          ・本ツールは税務申告向けの<a href="#" onclick="alert('国税庁「税務大学校」等の公開資料に基づく一般的ロジックを簡易実装しています。償却率・保証率・改定償却率は耐用年数省令の表で最終確認してください。');return false;">簡易試算</a>です。<br/>
+          ・定率法は 200%定率法＋SL（定額法）スイッチで概算します（保証額・改定償却率の厳密表は未搭載）。<br/>
+          ・期末は各年の「決算月の月末」。初年度は使用月数/12で按分します。<br/>
+          ・30万円特例は当期残枠内で即時償却（残額は通常償却）として計算します。
+        </div>
+        <div style="margin-top:8px" class="note">© Matsumoto Kaikei / 試算ロジック r1</div>
+      </footer>
+    </div>
+  </div>
+
+<script>
+// -------- utils ---------
+const fmtYen = n => new Intl.NumberFormat('ja-JP', {maximumFractionDigits:0}).format(Math.round(n||0));
+const parseYen = v => (v||'').toString().replace(/[,\s]/g,'').trim()===''?NaN:Number((v||'').toString().replace(/[,\s]/g,''));
+const endOfMonth = (y,m)=> new Date(y, m, 0); // m:1-12
+function monthsInUse(start, fyeMonth){
+  // months from start date inclusive to fiscal year-end month end
+  if(!(start instanceof Date) || isNaN(start)){return 12}
+  const y = start.getFullYear();
+  // compute fiscal-year end date for the year that contains start date
+  let fyEndYear = start.getMonth()+1 <= fyeMonth ? y : y+1;
+  const last = endOfMonth(fyEndYear, fyeMonth);
+  // count months inclusive: from start month to fyeMonth
+  let months = (fyEndYear - y)*12 + (fyeMonth - (start.getMonth()+1)) + 1; // +1 include start month
+  return Math.max(0, Math.min(12, months));
+}
+
+function addYears(date, years){ const d = new Date(date); d.setFullYear(d.getFullYear()+years); return d; }
+
+function buildSchedule({price, life, method, startDate, fyeMonth, smeCap}){
+  const rows=[];
+  let note='';
+  const start = startDate; // Date or null
+  const firstMonths = monthsInUse(start, fyeMonth);
+
+  // immediate expense logic
+  if(method==='lt100' && price<100000){
+    rows.push({period:1, open:price, dep:price, months:`${firstMonths}/12`, acc:price, close:1, memo:'10万円未満 即時償却'});
+    return rows;
+  }
+
+  if(method==='sme300' && price<300000){
+    const use = Math.min(price, Math.max(0, smeCap||3000000));
+    const rem = price - use;
+    rows.push({period:1, open:price, dep:use, months:`—`, acc:use, close:Math.max(1, price-use), memo:'30万円特例（中小企業者等）即時償却'});
+    if(rem<=0){ rows[0].close = 1; return rows; }
+    // continue remaining by straight-line as conservative default
+    note = '特例超過分は定額法で残額償却（保守的）';
+    method='sl'; price = rem;
+  }
+
+  if(method==='ikkatsu'){
+    if(price>=200000){ note='一括償却は20万円未満の資産が対象です'; }
+    const split = price/3;
+    const years = 3; let acc=0; let open=price; let close=price;
+    for(let k=1;k<=years;k++){
+      const months = (k===1? firstMonths:12)+''+'/12';
+      const dep = split * (k===1? firstMonths/12 : 1);
+      acc += dep; close -= dep; if(close<1) close=1;
+      rows.push({period:k, open:open, dep, months, acc, close, memo:'一括償却（均等）'});
+      open = close;
+    }
+    return rows;
+  }
+
+  // scheduled methods
+  const years = Math.max(1, life|0);
+  let open = price; let acc=0;
+
+  if(method==='sl'){
+    const rate = 1/years; // 定額法の償却率（簡易）
+    for(let k=1;k<=years;k++){
+      const months = (k===1? firstMonths:12);
+      let dep = price*rate*(months/12);
+      if(k===years){ // 最終調整：1円残し
+        dep = Math.max(0, open - 1);
+      }
+      acc += dep; let close = open - dep; if(close<1) close=1;
+      rows.push({period:k, open, dep, months:months+"/12", acc, close, memo:'定額法'});
+      open = close;
+      if(close<=1.0) break;
+    }
+    return rows;
+  }
+
+  if(method==='db'){
+    const rate = Math.min(0.9999, 2/years); // 200%定率法の率（簡易）
+    for(let k=1;k<=years;k++){
+      const months = (k===1? firstMonths:12);
+      const remainingYears = Math.max(1, years - (k-1));
+      // DB償却額（当期フル）
+      let dbFull = open * rate;
+      let slFull = open / remainingYears; // SL等額へスイッチ判定
+      let base = Math.max(dbFull, slFull);
+      let dep = base * (months/12);
+      if(k===years){ dep = Math.max(0, open - 1); }
+      acc += dep; let close = open - dep; if(close<1) close=1;
+      const memo = (dbFull>=slFull? '定率額' : 'SLスイッチ');
+      rows.push({period:k, open, dep, months:months+"/12", acc, close, memo});
+      open = close;
+      if(close<=1.0) break;
+    }
+    return rows;
+  }
+
+  return rows;
+}
+
+function toCSV(rows){
+  const header = ['期','期首帳簿価額','償却費','月割係数','累計償却額','期末帳簿価額','備考'];
+  const lines = [header.join(',')];
+  rows.forEach(r=>{
+    lines.push([r.period, Math.round(r.open), Math.round(r.dep), r.months, Math.round(r.acc), Math.round(r.close), r.memo].join(','));
+  });
+  return new Blob(["\uFEFF"+lines.join('\n')],{type:'text/csv;charset=utf-8;'});
+}
+
+function render(rows){
+  const tbody = document.querySelector('#tbl tbody');
+  tbody.innerHTML = '';
+  let firstDep = rows[0]?.dep||0;
+  rows.forEach(r=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td style="text-align:left">${r.period}</td>
+      <td>¥${fmtYen(r.open)}</td>
+      <td><strong>¥${fmtYen(r.dep)}</strong></td>
+      <td>${r.months}</td>
+      <td>¥${fmtYen(r.acc)}</td>
+      <td>¥${fmtYen(r.close)}</td>
+      <td style="text-align:left;color:#334155">${r.memo||''}</td>`;
+    tbody.appendChild(tr);
+  });
+  const sum = rows.reduce((s,r)=>s+r.dep,0);
+  const msg = `初年度償却費：¥${fmtYen(firstDep)} ／ 総償却費：¥${fmtYen(sum)}（端数調整後）`;
+  const box=document.getElementById('summary');
+  box.textContent=msg; box.style.display='block';
+}
+
+function go(){
+  const price = parseYen(document.getElementById('price').value);
+  const life  = Number(document.getElementById('life').value);
+  const method= document.getElementById('method').value;
+  const smeCap= parseYen(document.getElementById('smeCap').value || '3000000');
+  const fyeMonth= Number(document.getElementById('fye').value);
+  const sdRaw = document.getElementById('startDate').value;
+  const startDate = sdRaw? new Date(sdRaw+'T00:00:00') : null;
+
+  const msg = document.getElementById('msg');
+  msg.innerHTML='';
+  if(!price||isNaN(price)||price<=0){ msg.innerHTML='<div class="warn">取得価額を入力してください。</div>'; return; }
+  if(['sl','db'].includes(method) && (!life||isNaN(life)||life<=0)){
+    msg.innerHTML='<div class="warn">耐用年数（年）を入力してください。</div>'; return;
+  }
+  if(!startDate){ msg.innerHTML='<div class="warn">「事業の用に供した日」を入力してください（初年度の月割に使用します）。</div>'; return; }
+
+  const rows = buildSchedule({price, life, method, startDate, fyeMonth, smeCap});
+  render(rows);
+
+  // enable csv download
+  const blob = toCSV(rows);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href=url; a.download='depreciation_schedule.csv';
+  const btn=document.getElementById('csvBtn');
+  btn.onclick=()=>a.click();
+}
+
+document.getElementById('run').addEventListener('click', go);
+
+// UX: auto-format currency
+['price','smeCap'].forEach(id=>{
+  const el=document.getElementById(id);
+  el.addEventListener('blur',()=>{ const n=parseYen(el.value); if(!isNaN(n)) el.value=fmtYen(n); });
+});
+</script>
+</body>
+</html>
